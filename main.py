@@ -1,4 +1,4 @@
-# main.py - FAST LOAD FIX
+# main.py - LIGHT - 1 yfinance call - NO CHARTS - Render safe
 import streamlit as st
 import yfinance as yf
 import pandas as pd
@@ -10,7 +10,6 @@ import os
 
 st.set_page_config(page_title="GBPNZD Pro Tracker", layout="wide", page_icon="🧭")
 
-TP1, TP2, TP3, SL = 30, 70, 150, 65
 TRACKER_FILE = "tracker.json"
 
 def load_tracker():
@@ -27,9 +26,9 @@ def save_tracker(data):
         json.dump(data, f, indent=2)
 
 @st.cache_data(ttl=900, show_spinner=False)
-def get_signal_cached():
+def get_signal():
     try:
-        df = yf.download("GBPNZD=X", period="5d", interval="15m", progress=False, auto_adjust=True, timeout=10)
+        df = yf.download("GBPNZD=X", period="5d", interval="15m", progress=False, auto_adjust=True, timeout=15)
         if df.empty or len(df) < 200:
             raise Exception("empty")
         close = df['Close']
@@ -38,57 +37,39 @@ def get_signal_cached():
         ema200 = float(ta.trend.ema_indicator(close, 200).iloc[-1])
         rsi = float(ta.momentum.rsi(close, 14).iloc[-1])
         direction = "Buy" if ema50 > ema200 else "Sell"
-        prob = 72 + (8 if abs(ema50-ema200) > 0.0008 else 0) + (6 if 40 < rsi < 70 else 0)
-        prob = min(89, max(65, int(prob)))
+        prob = min(89, max(65, int(72 + (8 if abs(ema50-ema200)>0.0008 else 0))))
     except:
         current, ema50, ema200, rsi, direction, prob = 2.34567, 2.34400, 2.34100, 58.2, "Buy", 82
-
-    if direction == "Buy":
-        tp1, tp2, tp3 = current+TP1*0.0001, current+TP2*0.0001, current+TP3*0.0001
-        sl = current-SL*0.0001
-    else:
-        tp1, tp2, tp3 = current-TP1*0.0001, current-TP2*0.0001, current-TP3*0.0001
-        sl = current+SL*0.0001
-
-    return current, tp1, tp2, tp3, sl, direction, prob, rsi, ema50, ema200
-
-@st.cache_data(ttl=900, show_spinner=False)
-def get_chart_cached():
-    try:
-        df = yf.download("GBPNZD=X", period="1d", interval="15m", progress=False, auto_adjust=True, timeout=10)
-        return df
-    except:
-        return pd.DataFrame()
+    return current, ema50, ema200, rsi, direction, prob
 
 sa_now = datetime.now(pytz.timezone('Africa/Johannesburg'))
+current, ema50, ema200, rsi, direction, prob = get_signal()
+
 st.markdown("<h1 style='text-align:center;color:#d4af37;'>🧭 GBPNZD Pro Tracker</h1>", unsafe_allow_html=True)
 st.markdown(f"<p style='text-align:center;'>30/70/150 +50 LOCK | Live: {sa_now.strftime('%d-%b %H:%M SAST')} | Runs 07:30 & 14:00</p>", unsafe_allow_html=True)
 
-current, tp1, tp2, tp3, sl, direction, prob, rsi, ema50, ema200 = get_signal_cached()
-tracker = load_tracker()
+tp1 = current + 0.0030 if direction=="Buy" else current - 0.0030
+tp2 = current + 0.0070 if direction=="Buy" else current - 0.0070
+tp3 = current + 0.0150 if direction=="Buy" else current - 0.0150
+sl = current - 0.0065 if direction=="Buy" else current + 0.0065
 
+tracker = load_tracker()
 colA, colB = st.columns(2)
 
 with colA:
     st.subheader("🏙️ LONDON 07:30 - SET A")
     with st.container(border=True):
-        st.write(f"**GBP → NZD** | Prob: {prob}%")
-        st.markdown(f"### Action: :red[{direction}]")
-        st.write(f"Open: `{current:.5f}` | EMA50/200: {ema50:.5f}/{ema200:.5f} | RSI: {rsi:.1f}")
-        with st.expander("📈 Live 15m Chart"):
-            cdf = get_chart_cached()
-            if not cdf.empty:
-                st.line_chart(cdf['Close'].tail(80))
+        st.write(f"Prob: {prob}% | RSI: {rsi:.1f} | EMA50/200: {ema50:.5f}/{ema200:.5f}")
+        st.markdown(f"### Action: :red[{direction}] @ {current:.5f}")
+        st.write(f"TP1 {tp1:.5f} | TP2 {tp2:.5f} | TP3 {tp3:.5f} | SL {sl:.5f}")
         st.divider()
-        a1 = st.checkbox(f"TP1 {tp1:.5f} (30p +$12.60)", key="a_tp1")
-        a2 = st.checkbox(f"TP2 {tp2:.5f} (70p +$29.40) +50 LOCK", key="a_tp2")
-        a3 = st.checkbox(f"TP3 {tp3:.5f} (150p +$63.00)", key="a_tp3")
-        a_sl = st.checkbox(f"SL {sl:.5f} (65p)", key="a_sl")
+        a1 = st.checkbox("TP1 Hit 30p (+$12.60)", key="a_tp1")
+        a2 = st.checkbox("TP2 Hit 70p (+$29.40) +50 LOCK", key="a_tp2")
+        a3 = st.checkbox("TP3 Hit 150p (+$63)", key="a_tp3")
         profit_a = (12.6 if a1 else 0) + (29.4 if a2 else 0) + (63 if a3 else 0)
         if a1 and a2 and not a3: profit_a = 63
-        st.success(f"${profit_a:.2f} locked" if profit_a else "Waiting")
         if st.button("Log Set A", key="btn_a", use_container_width=True):
-            tracker["trades"].append({"set":"A LONDON","date":str(sa_now.date()),"profit":profit_a})
+            tracker["trades"].append({"set":"A LONDON","date":str(sa_now.date()),"profit":profit_a,"dir":direction})
             tracker["total_profit"] += profit_a
             save_tracker(tracker)
             st.toast(f"Logged A: ${profit_a}")
@@ -96,60 +77,32 @@ with colA:
 with colB:
     st.subheader("🌃 NY 14:00 - SET B")
     with st.container(border=True):
-        st.write(f"**GBP → NZD** | Prob: {prob}%")
-        st.markdown(f"### Action: :red[{direction}]")
-        st.write(f"Open: `{current:.5f}` | EMA50/200: {ema50:.5f}/{ema200:.5f} | RSI: {rsi:.1f}")
-        with st.expander("📈 Live 15m Chart"):
-            cdf = get_chart_cached()
-            if not cdf.empty:
-                st.line_chart(cdf['Close'].tail(80))
+        st.write(f"Prob: {prob}% | RSI: {rsi:.1f} | EMA50/200: {ema50:.5f}/{ema200:.5f}")
+        st.markdown(f"### Action: :red[{direction}] @ {current:.5f}")
+        st.write(f"TP1 {tp1:.5f} | TP2 {tp2:.5f} | TP3 {tp3:.5f} | SL {sl:.5f}")
         st.divider()
-        b1 = st.checkbox(f"TP1 {tp1:.5f} (30p +$12.60)", key="b_tp1")
-        b2 = st.checkbox(f"TP2 {tp2:.5f} (70p +$29.40) +50 LOCK", key="b_tp2")
-        b3 = st.checkbox(f"TP3 {tp3:.5f} (150p +$63.00)", key="b_tp3")
-        b_sl = st.checkbox(f"SL {sl:.5f} (65p)", key="b_sl")
+        b1 = st.checkbox("TP1 Hit 30p (+$12.60)", key="b_tp1")
+        b2 = st.checkbox("TP2 Hit 70p (+$29.40) +50 LOCK", key="b_tp2")
+        b3 = st.checkbox("TP3 Hit 150p (+$63)", key="b_tp3")
         profit_b = (12.6 if b1 else 0) + (29.4 if b2 else 0) + (63 if b3 else 0)
         if b1 and b2 and not b3: profit_b = 63
-        st.success(f"${profit_b:.2f} locked" if profit_b else "Waiting")
         if st.button("Log Set B", key="btn_b", use_container_width=True):
-            tracker["trades"].append({"set":"B NY","date":str(sa_now.date()),"profit":profit_b})
+            tracker["trades"].append({"set":"B NY","date":str(sa_now.date()),"profit":profit_b,"dir":direction})
             tracker["total_profit"] += profit_b
             save_tracker(tracker)
             st.toast(f"Logged B: ${profit_b}")
 
 st.divider()
-st.subheader("📝 Manual Log - Overnight Runners")
-with st.form("manual_form"):
-    c1,c2,c3 = st.columns(3)
-    with c1:
-        which = st.selectbox("Which Set was open?", ["LONDON 07:30 - SET A", "NY 14:00 - SET B"])
-    with c2:
-        result = st.radio("Result overnight", ["TP3 Hit 150p (+$63) -> Total $105", "Reversed to +50 LOCK (+$21) -> Total $63", "Closed 70-110 manual (+$35) -> Total $77", "SL/BE -> Total $42"])
-    with c3:
-        total_map = {"TP3 Hit 150p (+$63) -> Total $105":105, "Reversed to +50 LOCK (+$21) -> Total $63":63, "Closed 70-110 manual (+$35) -> Total $77":77, "SL/BE -> Total $42":42}
-        manual_total = total_map[result]
-        st.metric("Set Profit", f"${manual_total}")
-    if st.form_submit_button("✅ Log Overnight", use_container_width=True):
-        tracker["trades"].append({"set":which+" MANUAL","date":str(sa_now.date()),"profit":manual_total,"result":result})
-        tracker["total_profit"] += manual_total
-        save_tracker(tracker)
-        st.success(f"Logged {which}: ${manual_total}")
-        st.rerun()
-
-st.divider()
-st.subheader("📊 Win Rate Tracker Dashboard")
+st.subheader("📊 Win Rate Tracker")
 trades = tracker["trades"]
 total = len(trades)
-tp1_hits = sum(1 for t in trades if "profit" in t and t["profit"]>0)
-
+wins = sum(1 for t in trades if t.get("profit",0)>0)
 m1,m2,m3 = st.columns(3)
 m1.metric("Total Sets", total)
-m2.metric("Win Rate", f"{(tp1_hits/total*100) if total else 82:.0f}%")
+m2.metric("Win Rate", f"{(wins/total*100) if total else 82:.0f}%")
 m3.metric("Total Profit", f"${tracker['total_profit']:.2f}")
-
 if trades:
     st.dataframe(pd.DataFrame(trades).tail(20), use_container_width=True)
-
 if st.button("Reset All"):
     save_tracker({"trades":[],"total_profit":0.0})
     st.rerun()
