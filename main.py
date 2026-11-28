@@ -1,5 +1,5 @@
 # main.py - GBPNZD Pro Tracker 30/70/150 +50 LOCK
-# Runs 30min early (07:30 & 14:00 SAST) - 2 cards + manual log
+# Runs 30min early (07:30 & 14:00 SAST) - 2 cards + manual log + live chart
 
 import streamlit as st
 import yfinance as yf
@@ -27,6 +27,13 @@ def load_tracker():
 def save_tracker(data):
     with open(TRACKER_FILE, 'w') as f:
         json.dump(data, f, indent=2)
+
+def get_chart():
+    try:
+        df = yf.download("GBPNZD=X", period="1d", interval="15m", progress=False, auto_adjust=True)
+        return df
+    except:
+        return pd.DataFrame()
 
 def get_signal(session_label):
     try:
@@ -73,6 +80,10 @@ with colA:
         st.write(f"**GBP → NZD** | Status: Active | Prob: {sig_a['prob']}%")
         st.markdown(f"### Action: :red[{sig_a['direction']}]")
         st.write(f"Open: `{sig_a['price']:.5f}` | EMA50/200: {sig_a['ema50']:.5f}/{sig_a['ema200']:.5f} | RSI: {sig_a['rsi']}")
+        with st.expander("📈 Live 15m Chart"):
+            cdf = get_chart()
+            if not cdf.empty:
+                st.line_chart(cdf['Close'].tail(80))
         st.divider()
         a1 = st.checkbox(f"TP1 {sig_a['tp1']:.5f} (30p +$12.60)", key="a_tp1")
         a2 = st.checkbox(f"TP2 {sig_a['tp2']:.5f} (70p +$29.40) +50 LOCK", key="a_tp2")
@@ -82,7 +93,7 @@ with colA:
         if a1: profit_a += 12.6
         if a2: profit_a += 29.4
         if a3: profit_a += 63
-        if a1 and a2 and not a3: profit_a = 63  # +50 lock min
+        if a1 and a2 and not a3: profit_a = 63
         st.success(f"${profit_a:.2f} locked" if profit_a else "Waiting")
         if st.button("Log Set A", key="btn_a", use_container_width=True):
             tracker["trades"].append({"set":"A LONDON","date":str(sa_now.date()),"profit":profit_a,"tp1":a1,"tp2":a2,"tp3":a3,"sl":a_sl})
@@ -98,6 +109,10 @@ with colB:
         st.write(f"**GBP → NZD** | Status: Active | Prob: {sig_b['prob']}%")
         st.markdown(f"### Action: :red[{sig_b['direction']}]")
         st.write(f"Open: `{sig_b['price']:.5f}` | EMA50/200: {sig_b['ema50']:.5f}/{sig_b['ema200']:.5f} | RSI: {sig_b['rsi']}")
+        with st.expander("📈 Live 15m Chart"):
+            cdf = get_chart()
+            if not cdf.empty:
+                st.line_chart(cdf['Close'].tail(80))
         st.divider()
         b1 = st.checkbox(f"TP1 {sig_b['tp1']:.5f} (30p +$12.60)", key="b_tp1")
         b2 = st.checkbox(f"TP2 {sig_b['tp2']:.5f} (70p +$29.40) +50 LOCK", key="b_tp2")
